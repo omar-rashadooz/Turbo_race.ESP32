@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="screenShots/logo.png" alt="CAR RACE - TURBO EDITION logo" width="260">
+</p>
+
 # CAR RACE - TURBO EDITION
 
 A fast, flicker-free, top-down endless car racing game for the **ESP32-S3** and a **320x240 ILI9341 TFT** display, controlled by four push buttons. Written in a single Arduino sketch (`car_race_turbo.ino`).
@@ -9,22 +13,23 @@ You steer a blue car down a three-lane highway, dodge cars and trucks, collect c
 ## Table of Contents
 
 1. [Features](#features)
-2. [Hardware Requirements](#hardware-requirements)
-3. [Wiring](#wiring)
-4. [Software Requirements](#software-requirements)
-5. [Build and Upload](#build-and-upload)
-6. [Running on Wokwi](#running-on-wokwi)
-7. [Controls](#controls)
-8. [How to Play](#how-to-play)
-9. [Game Mechanics in Detail](#game-mechanics-in-detail)
-10. [Screen Layout](#screen-layout)
-11. [Code Architecture](#code-architecture)
-12. [Tunable Constants](#tunable-constants)
-13. [Memory Usage](#memory-usage)
-14. [Serial Debug Output](#serial-debug-output)
-15. [Troubleshooting](#troubleshooting)
-16. [Known Limitations](#known-limitations)
-17. [Ideas for Extension](#ideas-for-extension)
+2. [Screenshots](#screenshots)
+3. [Hardware Requirements](#hardware-requirements)
+4. [Wiring](#wiring)
+5. [Software Requirements](#software-requirements)
+6. [Build and Upload](#build-and-upload)
+7. [Running on Wokwi](#running-on-wokwi)
+8. [Controls](#controls)
+9. [How to Play](#how-to-play)
+10. [Game Mechanics in Detail](#game-mechanics-in-detail)
+11. [Screen Layout](#screen-layout)
+12. [Code Architecture](#code-architecture)
+13. [Tunable Constants](#tunable-constants)
+14. [Memory Usage](#memory-usage)
+15. [Serial Debug Output](#serial-debug-output)
+16. [Troubleshooting](#troubleshooting)
+17. [Known Limitations](#known-limitations)
+18. [Ideas for Extension](#ideas-for-extension)
 
 ---
 
@@ -44,6 +49,36 @@ You steer a blue car down a three-lane highway, dodge cars and trucks, collect c
 - Debounced buttons with one-shot press events.
 - Side HUD panels that redraw only the values that changed.
 - Serial debug messages for crashes, level-ups, and game results.
+
+---
+
+## Screenshots
+
+The images below are renders of the game screens at 320x240, scaled up 3x. They were produced with a port of the same drawing code and colors used in the sketch.
+
+### Title screen
+
+Shows the game title, the controls, the saved best score, and a blinking start prompt.
+
+<p align="center">
+  <img src="screenShots/title_screen.png" alt="Title screen" width="480">
+</p>
+
+### Gameplay with turbo active
+
+Score 421 at level 3, with the nitro meter draining (cyan bar), exhaust flames behind the player car, speed streaks on the road, two vehicles in traffic, a coin to collect, and two of three lives remaining.
+
+<p align="center">
+  <img src="screenShots/gameplay_nitro.png" alt="Gameplay with turbo active" width="480">
+</p>
+
+### Game over screen
+
+Final score 593, a new best score, and a summary of the distance driven and cars passed.
+
+<p align="center">
+  <img src="screenShots/game_over.png" alt="Game over screen" width="480">
+</p>
 
 ---
 
@@ -447,3 +482,7 @@ If the canvas cannot be allocated, `DEBUG: canvas alloc failed` is printed.
 |------|-------------|
 | `car_race_turbo.ino` | The complete game sketch |
 | `README.md` | This document |
+| `screenShots/logo.png` | Project logo (1024x1024, transparent rounded corners) |
+| `screenShots/title_screen.png` | Title screen image |
+| `screenShots/gameplay_nitro.png` | Gameplay image with turbo active |
+| `screenShots/game_over.png` | Game over screen image |
