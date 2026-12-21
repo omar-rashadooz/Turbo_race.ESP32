@@ -1,1 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
 
+    <!-- الطريق -->
+    <path android:fillColor="#2C2C32" android:pathData="M30,0 H78 V108 H30 Z" />
+    <path android:fillColor="#DC1E1E" android:pathData="M30,0 H34 V108 H30 Z" />
+    <path android:fillColor="#DC1E1E" android:pathData="M74,0 H78 V108 H74 Z" />
+    <path android:fillColor="#E6E6E6" android:pathData="M52,4 H56 V18 H52 Z M52,48 H56 V62 H52 Z M52,92 H56 V106 H52 Z" />
+
+    <group android:translateY="-8">
+        <!-- لهب التيربو -->
+        <path android:fillColor="#FF8C00" android:pathData="M46,80 L62,80 L54,96 Z" />
+        <path android:fillColor="#FFDC28" android:pathData="M50,80 L58,80 L54,89 Z" />
+        <!-- العجل -->
+        <path android:fillColor="#000000" android:pathData="M35,38 H38 V49 H35 Z M70,38 H73 V49 H70 Z M35,62 H38 V73 H35 Z M70,62 H73 V73 H70 Z" />
+        <!-- جسم العربية -->
+        <path android:fillColor="#1E5AFF" android:pathData="M42,30 L66,30 Q70,30 70,34 L70,76 Q70,80 66,80 L42,80 Q38,80 38,76 L38,34 Q38,30 42,30 Z" />
+        <!-- الازاز -->
+        <path android:fillColor="#82D7FF" android:pathData="M43,40 H65 V50 H43 Z M43,62 H65 V69 H43 Z" />
+        <!-- خط السباق -->
+        <path android:fillColor="#FFFFFF" android:pathData="M52,31 H56 V39 H52 Z M52,71 H56 V78 H52 Z" />
+        <!-- النور -->
+        <path android:fillColor="#FFF5A0" android:pathData="M41,31 H47 V34 H41 Z M61,31 H67 V34 H61 Z" />
+        <path android:fillColor="#FF2828" android:pathData="M41,76 H47 V79 H41 Z M61,76 H67 V79 H61 Z" />
+    </group>
+</vector>
