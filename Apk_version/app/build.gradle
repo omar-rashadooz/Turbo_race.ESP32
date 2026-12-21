@@ -26,9 +26,9 @@ android {
     }
 }
 
-// اسم ملف الـ APK الناتج: CarRace-Turbo-debug.apk
+// اسم ملف الـ APK الناتج: RashadoozRace-debug.apk
 android.applicationVariants.all { variant ->
     variant.outputs.all {
-        outputFileName = "RASHADOOZ-RACE-${variant.buildType.name}.apk"
+        outputFileName = "RashadoozRace-${variant.buildType.name}.apk"
     }
 }

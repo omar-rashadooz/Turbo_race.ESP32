@@ -1,134 +1,111 @@
 package com.rashadooz.carrace;
 
 import android.content.Context;
-import android.content.SharedPreferences;
-import android.graphics.Color;
 
 import java.util.Random;
 
 /**
- * منطق اللعبة بالكامل (بدون أي رسم).
- * منقول من نسخة ESP32 بنفس الأبعاد والأرقام: شاشة منطقية 320x240 والطريق 180x240.
+ * منطق اللعبة كله (بدون رسم).
+ *
+ * العالم: x = عرض الطريق (0..264 = 6 حارات x 44)، z = المسافة قدام العربية (0 = اللاعب، 720 = الأفق).
+ * الـ Renderer بيحوّل (x, z) لمنظور 3D على الشاشة.
  */
 public class Game {
 
-    // ===== أبعاد منطقية (نفس شاشة ILI9341) =====
-    public static final int SCREEN_W = 320;
-    public static final int SCREEN_H = 240;
-    public static final int ROAD_X = 70;
-    public static final int ROAD_W = 180;
-    public static final int ROAD_H = 240;
-    public static final int LANES = 3;
-    public static final int LANE_W = 60;
-
-    public static final int CAR_W = 30;
-    public static final int CAR_H = 45;
-    public static final int TRUCK_W = 34;
-    public static final int TRUCK_H = 74;
-    public static final float PLAYER_Y = 178f;
-    public static final float PX_MIN = 9f;
-    public static final float PX_MAX = ROAD_W - CAR_W - 9f;
-
-    public static final int MAX_OBJS = 8;
-    public static final int MAX_PARTS = 40;
+    public static final int LANES = 6;
+    public static final float LANE_W = 44f;
+    public static final float ROAD_W = LANES * LANE_W;
+    public static final float PLAYER_W = 34f;
+    public static final float PLAYER_L = 40f;
+    public static final float PX_MIN = 20f;
+    public static final float PX_MAX = ROAD_W - 20f;
+    public static final float Z_SPAWN = 720f;
+    public static final int MAX_OBJS = 18;
+    public static final int MAX_PARTS = 56;
     public static final float LEVEL_METERS = 120f;
+    public static final int COIN_VALUE = 5;
 
     // سرعة كل حارة (الشمال أسرع)
-    static final float[] LANE_SPEED = {85f, 60f, 38f};
+    static final float[] LANE_SPEED = {120f, 105f, 90f, 75f, 60f, 45f};
 
     public static final int T_CAR = 0;
     public static final int T_TRUCK = 1;
     public static final int T_COIN = 2;
     public static final int T_NITRO = 3;
 
-    public enum State { TITLE, PLAY, PAUSE, OVER }
+    public enum State { MENU, GARAGE, SETTINGS, PLAY, PAUSE, OVER }
 
     public static final class Obj {
-        boolean active;
-        int type;
-        int lane;
-        float x, y;
-        int w, h;
-        int color;
+        boolean active, near;
+        int type, lane, color, style;
+        float x, z, w, l;
+        float spin;
     }
 
     public static final class Particle {
-        float x, y, vx, vy, life;
+        float x, z, h, vx, vz, vh, life, maxLife, size;
         int color;
     }
 
-    static final int[] CAR_COLORS = {
-            Color.rgb(220, 40, 40), Color.rgb(240, 200, 30), Color.rgb(200, 60, 200),
-            Color.rgb(240, 120, 20), Color.rgb(235, 235, 235), Color.rgb(130, 60, 220),
-            Color.rgb(60, 200, 80)
-    };
-
-    private static final int COL_GOLD = Color.rgb(255, 205, 30);
-    private static final int COL_WHITE = Color.WHITE;
-    private static final int COL_ORANGE = Color.rgb(255, 140, 0);
-    private static final int COL_YELLOW = Color.rgb(255, 220, 40);
-    private static final int COL_GREEN = Color.rgb(40, 210, 80);
-    private static final int COL_RED = Color.rgb(220, 30, 30);
-
-    // ===== مدخلات التحكم (بتتحدث من الـ UI thread) =====
-    public volatile boolean inLeft, inRight, inTurbo;
-
-    // ===== حالة اللعبة (package-private عشان الـ Renderer يقراها) =====
-    State state = State.TITLE;
+    // ===== الحالة =====
+    State state = State.MENU;
     final Obj[] objs = new Obj[MAX_OBJS];
     final Particle[] parts = new Particle[MAX_PARTS];
+    final Profile profile;
+    final Sfx sfx;
+    Cars.Stats st;
+    Random rnd = new Random();
 
-    float px, vx, vCur, scrollY, dist, nitro;
-    boolean nitroLocked, turbo, turboArmed, dying, newBest;
-    int lives, level, lastLevel, bonus, passed, best;
-    float invTimer, shakeTimer, dyingTimer, bannerTimer, spawnAccum, spawnGap;
+    // مدخلات (من الـ UI thread)
+    public volatile boolean inLeft, inRight, inTurbo;
+
+    float px, vx, vCur, scrollZ, dist, nitro, menuT;
+    boolean nitroLocked, turbo, turboArmed, dying, newBest, prevTurbo;
+    int lives, maxLives, level, lastLevel, bonus, passed, runCoins, nearCount, overReward;
+    float invTimer, shakeTimer, dyingTimer, bannerTimer, nearTimer, spawnAccum, spawnGap;
+    String bannerText = "";
+    int gCar;                         // السيارة المعروضة في الجراج
+    String toast = "";
+    float toastTimer;
+    boolean resetArmed;
+    float resetTimer;
     long overAtMs;
     private boolean hapticPending;
 
-    private final Random rnd = new Random();
-    private final SharedPreferences prefs;
-    final Sfx sfx = new Sfx();
-
     public Game(Context ctx) {
-        prefs = ctx.getSharedPreferences("carrace", Context.MODE_PRIVATE);
-        best = prefs.getInt("best", 0);
-        sfx.enabled = prefs.getBoolean("sound", true);
+        profile = new Profile(ctx);
+        sfx = new Sfx();
         for (int i = 0; i < MAX_OBJS; i++) objs[i] = new Obj();
         for (int i = 0; i < MAX_PARTS; i++) parts[i] = new Particle();
+        gCar = profile.selected;
+        applySettings();
+    }
+
+    private void applySettings() {
+        sfx.setEnabled(profile.sound);
+        sfx.setEngineEnabled(profile.engine);
+        sfx.setVolume(profile.volumeF());
     }
 
     // =====================================================================
-    //                         أوامر من الـ UI
+    //                            أوامر من الـ UI
     // =====================================================================
-    public synchronized State getState() {
-        return state;
-    }
-
-    public synchronized float getNitro() {
-        return nitro;
-    }
-
-    public synchronized boolean isNitroLocked() {
-        return nitroLocked;
-    }
-
-    public synchronized boolean isSoundOn() {
-        return sfx.enabled;
-    }
+    public synchronized State getState() { return state; }
+    public synchronized float getNitro() { return nitro; }
+    public synchronized boolean isNitroLocked() { return nitroLocked; }
 
     public synchronized boolean consumeHaptic() {
-        boolean h = hapticPending;
+        boolean h = hapticPending && profile.vibration;
         hapticPending = false;
         return h;
     }
 
-    public synchronized void tapStart() {
-        if (state == State.TITLE) {
-            startGame();
-        } else if (state == State.OVER && System.currentTimeMillis() - overAtMs > 700) {
-            startGame();
-        }
+    public synchronized void setState(State s) {
+        state = s;
+        if (s == State.GARAGE) gCar = profile.selected;
     }
+
+    public synchronized void persist() { profile.save(); }
 
     public synchronized void togglePause() {
         if (state == State.PLAY) state = State.PAUSE;
@@ -139,58 +116,150 @@ public class Game {
         if (state == State.PLAY) state = State.PAUSE;
     }
 
-    public synchronized void toggleSound() {
-        sfx.enabled = !sfx.enabled;
-        prefs.edit().putBoolean("sound", sfx.enabled).apply();
+    /** خروج من الجولة للقائمة (بيحسب المكافأة برضه). */
+    public synchronized void quitToMenu() {
+        if (state == State.PLAY || state == State.PAUSE) finishRun();
+        state = State.MENU;
     }
 
     /** زرار الرجوع: بيرجع true لو اتعامل معاه جوه اللعبة. */
     public synchronized boolean goBack() {
-        if (state == State.PLAY) {
-            state = State.PAUSE;
-            return true;
+        switch (state) {
+            case PLAY:
+                state = State.PAUSE;
+                return true;
+            case PAUSE:
+                state = State.PLAY;
+                return true;
+            case OVER:
+            case GARAGE:
+            case SETTINGS:
+                state = State.MENU;
+                sfx.back();
+                return true;
+            default:
+                return false;
         }
-        if (state == State.PAUSE) {
-            state = State.PLAY;
-            return true;
-        }
-        if (state == State.OVER) {
-            state = State.TITLE;
-            return true;
-        }
-        return false;
     }
 
-    public void release() {
-        sfx.release();
+    public void release() { sfx.release(); }
+
+    // ---- الجراج ----
+    private void showToast(String s) {
+        toast = s;
+        toastTimer = 2.2f;
+    }
+
+    public synchronized void garagePrev() {
+        gCar = (gCar + Cars.COUNT - 1) % Cars.COUNT;
+        sfx.click();
+    }
+
+    public synchronized void garageNext() {
+        gCar = (gCar + 1) % Cars.COUNT;
+        sfx.click();
+    }
+
+    public synchronized void garageAction() {
+        if (!profile.owned[gCar]) {
+            int price = Cars.price(gCar);
+            if (profile.buyCar(gCar)) {
+                sfx.buy();
+                showToast(Cars.MODELS[gCar].name + " purchased!");
+            } else {
+                sfx.deny();
+                showToast("Need " + (price - profile.coins) + " more coins");
+            }
+        } else if (profile.selected != gCar) {
+            profile.select(gCar);
+            sfx.click();
+            showToast(Cars.MODELS[gCar].name + " selected");
+        }
+    }
+
+    public synchronized void garageUpgrade(int part) {
+        if (!profile.owned[gCar]) {
+            sfx.deny();
+            showToast("Buy this car first");
+            return;
+        }
+        int lvl = profile.lv[gCar][part];
+        if (lvl >= Cars.MAX_LVL) {
+            sfx.deny();
+            showToast(Cars.PART_NAMES[part] + " is maxed out");
+            return;
+        }
+        int cost = Cars.upgradeCost(gCar, part, lvl);
+        if (profile.upgrade(gCar, part)) {
+            sfx.upgrade();
+            showToast(Cars.PART_NAMES[part] + " upgraded to level " + (lvl + 1));
+        } else {
+            sfx.deny();
+            showToast("Need " + (cost - profile.coins) + " more coins");
+        }
+    }
+
+    // ---- الإعدادات ----
+    public synchronized void settingsTap(int row) {
+        switch (row) {
+            case 0:
+                profile.sound = !profile.sound;
+                break;
+            case 1:
+                profile.engine = !profile.engine;
+                break;
+            case 2:
+                profile.volume = (profile.volume + 1) % 4;
+                break;
+            case 3:
+                profile.vibration = !profile.vibration;
+                break;
+            case 4:
+                profile.quality = 1 - profile.quality;
+                break;
+            case 5:
+                if (!resetArmed) {
+                    resetArmed = true;
+                    resetTimer = 3f;
+                    sfx.deny();
+                    showToast("Tap again to erase all progress");
+                    return;
+                }
+                profile.resetProgress();
+                resetArmed = false;
+                gCar = 0;
+                sfx.crash();
+                showToast("Progress erased");
+                return;
+            default:
+                return;
+        }
+        applySettings();
+        profile.save();
+        sfx.click();
     }
 
     // =====================================================================
-    //                              منطق
+    //                               منطق
     // =====================================================================
-    private static boolean overlap(float ax, float ay, float aw, float ah,
-                                   float bx, float by, float bw, float bh) {
-        return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
-    }
+    int currentScore() { return (int) (dist / 20f) + bonus; }
 
-    int currentScore() {
-        return (int) (dist / 20f) + bonus;
-    }
+    static float laneCenter(int lane) { return LANE_W * lane + LANE_W / 2f; }
 
-    private static float laneCenter(int lane) {
-        return LANE_W * lane + LANE_W / 2f;
-    }
-
-    private void burst(float x, float y, int n, int c1, int c2) {
+    private void burst(float x, float z, float h, int n, int c1, int c2) {
         for (int i = 0; i < n; i++) {
             for (int k = 0; k < MAX_PARTS; k++) {
                 Particle p = parts[k];
                 if (p.life <= 0) {
                     p.x = x;
-                    p.y = y;
-                    p.vx = rnd.nextInt(281) - 140;
-                    p.vy = rnd.nextInt(241) - 160;
-                    p.life = 0.35f + rnd.nextInt(40) / 100f;
+                    p.z = z;
+                    p.h = h;
+                    p.vx = rnd.nextInt(141) - 70;
+                    p.vz = rnd.nextInt(200) - 60;
+                    p.vh = 40 + rnd.nextInt(130);
+                    p.maxLife = 0.45f + rnd.nextInt(40) / 100f;
+                    p.life = p.maxLife;
+                    p.size = 1.5f + rnd.nextInt(25) / 10f;
                     p.color = (i & 1) == 1 ? c1 : c2;
                     break;
                 }
@@ -204,93 +273,112 @@ public class Game {
             if (p.life <= 0) continue;
             p.life -= dt;
             p.x += p.vx * dt;
-            p.y += (p.vy + vCur * 0.7f) * dt;
+            p.z += (p.vz - vCur * 0.85f) * dt;
+            p.vh -= 320f * dt;
+            p.h += p.vh * dt;
+            if (p.h < 0) {
+                p.h = 0;
+                p.vh *= -0.3f;
+            }
         }
     }
 
-    private boolean laneBusy(int lane, float limitY, boolean obstaclesOnly) {
+    private boolean laneBusy(int lane) {
         for (int i = 0; i < MAX_OBJS; i++) {
             Obj o = objs[i];
-            if (o.active && o.lane == lane && o.y < limitY) {
-                if (!obstaclesOnly || o.type <= T_TRUCK) return true;
-            }
+            if (o.active && o.lane == lane && o.z > Z_SPAWN - 130f) return true;
         }
         return false;
     }
 
-    private boolean trySpawn() {
-        int slot = -1;
+    private boolean laneHasObstacleNear(int lane) {
         for (int i = 0; i < MAX_OBJS; i++) {
-            if (!objs[i].active) {
-                slot = i;
-                break;
-            }
+            Obj o = objs[i];
+            if (o.active && o.lane == lane && o.type <= T_TRUCK && o.z < 360f) return true;
         }
-        if (slot < 0) return false;
+        return false;
+    }
 
+    private int freeSlots() {
+        int n = 0;
+        for (int i = 0; i < MAX_OBJS; i++) if (!objs[i].active) n++;
+        return n;
+    }
+
+    private void place(int type, int lane, float z) {
+        for (int i = 0; i < MAX_OBJS; i++) {
+            Obj o = objs[i];
+            if (o.active) continue;
+            o.active = true;
+            o.near = false;
+            o.type = type;
+            o.lane = lane;
+            o.spin = rnd.nextFloat() * 6f;
+            switch (type) {
+                case T_CAR:
+                    o.w = 34f;
+                    o.l = 40f;
+                    break;
+                case T_TRUCK:
+                    o.w = 40f;
+                    o.l = 80f;
+                    break;
+                default:
+                    o.w = 16f;
+                    o.l = 16f;
+                    break;
+            }
+            o.x = laneCenter(lane);
+            o.z = z;
+            o.style = rnd.nextInt(4);
+            o.color = Cars.MODELS[rnd.nextInt(Cars.COUNT)].body;
+            return;
+        }
+    }
+
+    private boolean trySpawn() {
+        if (freeSlots() < 3) return false;
         int roll = rnd.nextInt(100);
         int type;
-        if (roll < 10) type = (nitro < 75f) ? T_NITRO : T_COIN;
-        else if (roll < 22) type = T_COIN;
-        else if (level >= 2 && roll < 45) type = T_TRUCK;
+        if (roll < 8) type = (nitro < 75f) ? T_NITRO : T_COIN;
+        else if (roll < 24) type = T_COIN;
+        else if (level >= 2 && roll < 48) type = T_TRUCK;
         else type = T_CAR;
 
         int start = rnd.nextInt(LANES);
         for (int k = 0; k < LANES; k++) {
             int lane = (start + k) % LANES;
-            if (laneBusy(lane, 70f, false)) continue;     // مسافة بين العربيات في نفس الحارة
-            if (type <= T_TRUCK) {                        // لازم تفضل حارة فاضية على الأقل
-                int freeLanes = 0;
+            if (laneBusy(lane)) continue;
+            if (type <= T_TRUCK) {                    // لازم تفضل حارتين فاضيين على الأقل
+                int free = 0;
                 for (int l = 0; l < LANES; l++) {
-                    if (l != lane && !laneBusy(l, 180f, true)) freeLanes++;
+                    if (l != lane && !laneHasObstacleNear(l)) free++;
                 }
-                if (freeLanes == 0) continue;
+                if (free < 2) continue;
             }
-            Obj o = objs[slot];
-            o.active = true;
-            o.type = type;
-            o.lane = lane;
-            switch (type) {
-                case T_CAR:
-                    o.w = CAR_W;
-                    o.h = CAR_H;
-                    break;
-                case T_TRUCK:
-                    o.w = TRUCK_W;
-                    o.h = TRUCK_H;
-                    break;
-                case T_COIN:
-                    o.w = 16;
-                    o.h = 16;
-                    break;
-                default:
-                    o.w = 16;
-                    o.h = 22;
-                    break;
+            if (type == T_COIN) {
+                for (int i = 0; i < 3; i++) place(T_COIN, lane, Z_SPAWN + i * 42f);
+            } else {
+                place(type, lane, Z_SPAWN);
             }
-            o.x = laneCenter(lane) - o.w / 2f;
-            o.y = -o.h;
-            o.color = CAR_COLORS[rnd.nextInt(CAR_COLORS.length)];
             return true;
         }
         return false;
     }
 
     private float calcGap() {
-        float g = 235f - level * 13f;
-        if (g < 100f) g = 100f;
-        return g + rnd.nextInt(70);
+        float g = 190f - level * 9f;
+        if (g < 90f) g = 90f;
+        return g + rnd.nextInt(60);
     }
 
     private void crash(Obj o) {
         lives--;
-        float cx = px + CAR_W / 2f;
-        float cy = PLAYER_Y + 8;
-        burst(cx, cy, 22, COL_ORANGE, COL_YELLOW);
-        burst(cx, cy, 10, COL_WHITE, COL_RED);
-        shakeTimer = 0.4f;
+        burst(px, -10f, 12f, 26, 0xFFFF8A1F, 0xFFFFDC28);
+        burst(px, -10f, 12f, 10, 0xFFFFFFFF, 0xFFDC1E1E);
+        shakeTimer = 0.45f;
         invTimer = 2.0f;
-        vCur = Math.max(110f, vCur * 0.55f);
+        vCur = Math.max(110f, vCur * st.crashKeep);
         o.active = false;
         hapticPending = true;
         sfx.crash();
@@ -302,78 +390,97 @@ public class Game {
     }
 
     public synchronized void startGame() {
-        px = (ROAD_W - CAR_W) / 2f;
+        st = Cars.stats(profile.selected, profile.lv[profile.selected]);
+        px = ROAD_W / 2f;
         vx = 0;
         vCur = 0;
-        scrollY = 0;
+        scrollZ = 0;
         dist = 0;
         bonus = 0;
         passed = 0;
-        lives = 3;
+        runCoins = 0;
+        nearCount = 0;
+        lives = st.lives;
+        maxLives = st.lives;
         nitro = 100f;
         nitroLocked = false;
         turbo = false;
+        prevTurbo = false;
         turboArmed = false;
-        invTimer = 0;
-        shakeTimer = 0;
-        dyingTimer = 0;
-        bannerTimer = 0;
+        invTimer = shakeTimer = dyingTimer = bannerTimer = nearTimer = 0;
         dying = false;
         newBest = false;
         level = 1;
         lastLevel = 1;
-        spawnAccum = -160f;
-        spawnGap = 210f;
+        spawnAccum = -120f;
+        spawnGap = 180f;
         for (int i = 0; i < MAX_OBJS; i++) objs[i].active = false;
         for (int i = 0; i < MAX_PARTS; i++) parts[i].life = 0;
         state = State.PLAY;
     }
 
-    private void endGame() {
+    /** بيحسب المكافأة ويحدّث أفضل نتيجة ويحفظ. */
+    private void finishRun() {
         int sc = currentScore();
         newBest = false;
-        if (sc > best) {
-            best = sc;
+        if (sc > profile.best) {
+            profile.best = sc;
             newBest = true;
-            prefs.edit().putInt("best", best).apply();
         }
+        overReward = sc / 10;
+        profile.coins += overReward;
+        profile.save();
+    }
+
+    private void endGame() {
+        finishRun();
         state = State.OVER;
         overAtMs = System.currentTimeMillis();
+        sfx.over();
     }
 
     public synchronized void update(float dt) {
+        menuT += dt;
+        if (toastTimer > 0) toastTimer -= dt;
+        if (resetArmed) {
+            resetTimer -= dt;
+            if (resetTimer <= 0) resetArmed = false;
+        }
+        sfx.setEngine(state == State.PLAY && !dying, vCur, turbo);
         if (state != State.PLAY) return;
 
         // ----- المستوى والسرعة الأساسية -----
         level = 1 + (int) ((dist / 20f) / LEVEL_METERS);
         if (level != lastLevel) {
             lastLevel = level;
-            bannerTimer = 1.4f;
-            sfx.levelUp();
+            bannerText = "LEVEL " + level;
+            bannerTimer = 1.5f;
+            sfx.level();
         }
         int lv = Math.min(level - 1, 10);
-        float base = 150f + lv * 18f;
+        float base = st.cruise + lv * 12f;
 
         // ----- التيربو -----
         if (!inTurbo) turboArmed = true;
-        boolean wantTurbo = inTurbo && turboArmed && !dying;
+        boolean want = inTurbo && turboArmed && !dying;
         if (nitroLocked && nitro >= 25f) nitroLocked = false;
-        turbo = wantTurbo && !nitroLocked && nitro > 0;
+        turbo = want && !nitroLocked && nitro > 0;
         if (turbo) {
-            nitro -= 34f * dt;
+            nitro -= st.nitroDrain * dt;
             if (nitro <= 0) {
                 nitro = 0;
                 nitroLocked = true;
                 turbo = false;
             }
         } else {
-            nitro += 11f * dt;
-            if (nitro > 100f) nitro = 100f;
+            nitro = Math.min(100f, nitro + st.nitroRegen * dt);
         }
+        if (turbo && !prevTurbo) sfx.turbo();
+        prevTurbo = turbo;
 
         // ----- السرعة -----
-        float vTarget = dying ? 0f : base * (turbo ? 1.55f : 1f);
-        float rate = (vTarget > vCur) ? 170f : 300f;
+        float vTarget = dying ? 0f : base * (turbo ? st.turboMul : 1f);
+        float rate = (vTarget > vCur) ? st.accel : 300f;
         if (vCur < vTarget) vCur = Math.min(vTarget, vCur + rate * dt);
         else vCur = Math.max(vTarget, vCur - rate * dt);
 
@@ -383,8 +490,8 @@ public class Game {
             if (inLeft) dir -= 1;
             if (inRight) dir += 1;
         }
-        float vxT = dir * (turbo ? 215f : 185f);
-        float a = 1600f * dt;
+        float vxT = dir * st.latMax * (turbo ? 1.1f : 1f);
+        float a = st.latAccel * dt;
         if (vx < vxT) vx = Math.min(vxT, vx + a);
         else vx = Math.max(vxT, vx - a);
         px += vx * dt;
@@ -400,10 +507,10 @@ public class Game {
         // ----- حركة الطريق -----
         float scroll = vCur * dt;
         dist += scroll;
-        scrollY += scroll;
-        if (scrollY > 1408f) scrollY -= 1408f;   // 1408 = مضاعف مشترك لـ 32 و 44
+        scrollZ += scroll;
+        if (scrollZ > 9240f) scrollZ -= 9240f;       // 9240 = مضاعف مشترك لـ 44 و 70 و 120 (أنماط الطريق)
 
-        // ----- ظهور عربيات جديدة -----
+        // ----- ظهور حاجات جديدة -----
         if (!dying) {
             spawnAccum += scroll;
             if (spawnAccum >= spawnGap) {
@@ -411,7 +518,7 @@ public class Game {
                     spawnAccum = 0;
                     spawnGap = calcGap();
                 } else {
-                    spawnAccum = spawnGap - 30f;   // جرّب تاني بعد شوية
+                    spawnAccum = spawnGap - 25f;
                 }
             }
         }
@@ -420,9 +527,9 @@ public class Game {
         for (int i = 0; i < MAX_OBJS; i++) {
             Obj o = objs[i];
             if (!o.active) continue;
-            o.y += (vCur - LANE_SPEED[o.lane]) * dt;
+            o.z -= (vCur - LANE_SPEED[o.lane]) * dt;
 
-            if (o.y > ROAD_H) {                       // عدّت من غير خبطة
+            if (o.z < -70f) {                      // عدّت من غير خبطة
                 if (o.type <= T_TRUCK) {
                     passed++;
                     bonus += 10;
@@ -430,25 +537,39 @@ public class Game {
                 o.active = false;
                 continue;
             }
-            if (o.y < -o.h - 120) {
+            if (o.z > Z_SPAWN + 400f) {
                 o.active = false;
                 continue;
             }
             if (dying) continue;
 
+            float dx = Math.abs(o.x - px);
+            float dz = Math.abs(o.z);
             if (o.type <= T_TRUCK) {
-                if (invTimer <= 0 && overlap(px + 3, PLAYER_Y + 4, CAR_W - 6, CAR_H - 8,
-                        o.x + 2, o.y + 2, o.w - 4, o.h - 4)) {
+                float hitW = (PLAYER_W + o.w) * 0.43f;
+                float hitL = (PLAYER_L + o.l) * 0.5f * 0.85f;
+                if (invTimer <= 0 && dx < hitW && dz < hitL) {
                     crash(o);
+                    continue;
                 }
-            } else if (overlap(px + 2, PLAYER_Y + 2, CAR_W - 4, CAR_H - 4, o.x, o.y, o.w, o.h)) {
+                if (!o.near && o.z < 0f) {          // Near miss
+                    o.near = true;
+                    if (invTimer <= 0 && dx < hitW + 14f) {
+                        nearCount++;
+                        bonus += 5;
+                        nearTimer = 0.9f;
+                        sfx.near();
+                    }
+                }
+            } else if (dx < 20f && dz < 24f) {
                 if (o.type == T_COIN) {
-                    bonus += 25;
-                    burst(o.x + 8, o.y + 8, 8, COL_GOLD, COL_WHITE);
+                    profile.coins += COIN_VALUE;
+                    runCoins += COIN_VALUE;
+                    burst(o.x, o.z, 12f, 8, 0xFFFFC83D, 0xFFFFFFFF);
                     sfx.coin();
                 } else {
                     nitro = Math.min(100f, nitro + 35f);
-                    burst(o.x + 8, o.y + 11, 8, COL_GREEN, COL_WHITE);
+                    burst(o.x, o.z, 12f, 8, 0xFF3DE08A, 0xFFFFFFFF);
                     sfx.nitro();
                 }
                 o.active = false;
@@ -459,6 +580,7 @@ public class Game {
         if (invTimer > 0) invTimer -= dt;
         if (shakeTimer > 0) shakeTimer -= dt;
         if (bannerTimer > 0) bannerTimer -= dt;
+        if (nearTimer > 0) nearTimer -= dt;
         updateParticles(dt);
 
         if (dying) {
